@@ -2,8 +2,8 @@ package io.hhplus.tdd.point;
 
 import io.hhplus.tdd.database.PointHistoryTable;
 import io.hhplus.tdd.database.UserPointTable;
-import io.hhplus.tdd.point.exception.InsufficientPointException;
 import io.hhplus.tdd.point.exception.InvalidPointAmountException;
+import io.hhplus.tdd.point.exception.InsufficientPointException;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -13,6 +13,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -25,10 +26,13 @@ public class PointServiceUnitTest {
     PointService pointService;
 
     @Mock
-    private UserPointTable userPointTable;
+    UserPointTable userPointTable;
 
     @Mock
-    private PointHistoryTable pointHistoryTable;
+    PointHistoryTable pointHistoryTable;
+
+    @Mock
+    LockManager lockManager;
 
     @Nested
     class Charge {
@@ -41,16 +45,17 @@ public class PointServiceUnitTest {
             long userId = 1L;
             long chargePoint = 100000L;
 
-            UserPoint expectedUserPoint = new UserPoint(userId, chargePoint, System.currentTimeMillis());
+            UserPoint expectedUserPoint = new UserPoint(userId, new Point(chargePoint), System.currentTimeMillis());
 
+            when(lockManager.getLockForUser(userId)).thenReturn(new ReentrantLock());
             when(userPointTable.selectById(userId)).thenReturn(UserPoint.empty(userId));
-            when(userPointTable.insertOrUpdate(userId, chargePoint)).thenReturn(expectedUserPoint);
+            when(userPointTable.insertOrUpdate(userId, new Point(chargePoint))).thenReturn(expectedUserPoint);
 
             UserPoint result = pointService.charge(userId, chargePoint);
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(userId);
-            assertThat(result.point()).isEqualTo(chargePoint);
+            assertThat(result.point().amount()).isEqualTo(chargePoint);
 
             verify(pointHistoryTable, times(1))
                     .insert(eq(userId), eq(chargePoint), eq(TransactionType.CHARGE), anyLong());
@@ -66,17 +71,18 @@ public class PointServiceUnitTest {
             long existingPoint = 10000L;
             long expectedPoint = existingPoint + chargePoint;
 
-            UserPoint existingUserPoint = new UserPoint(userId, existingPoint, System.currentTimeMillis());
-            UserPoint expectedUserPoint = new UserPoint(userId, expectedPoint, System.currentTimeMillis());
+            UserPoint existingUserPoint = new UserPoint(userId, new Point(existingPoint), System.currentTimeMillis());
+            UserPoint expectedUserPoint = new UserPoint(userId, new Point(expectedPoint), System.currentTimeMillis());
 
+            when(lockManager.getLockForUser(userId)).thenReturn(new ReentrantLock());
             when(userPointTable.selectById(userId)).thenReturn(existingUserPoint);
-            when(userPointTable.insertOrUpdate(userId, expectedPoint)).thenReturn(expectedUserPoint);
+            when(userPointTable.insertOrUpdate(userId, new Point(expectedPoint))).thenReturn(expectedUserPoint);
 
             UserPoint result = pointService.charge(userId, chargePoint);
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(userId);
-            assertThat(result.point()).isEqualTo(expectedPoint);
+            assertThat(result.point().amount()).isEqualTo(expectedPoint);
 
             verify(pointHistoryTable, times(1))
                     .insert(eq(userId), eq(chargePoint), eq(TransactionType.CHARGE), anyLong());
@@ -86,9 +92,12 @@ public class PointServiceUnitTest {
          * 음수 충전 금액 입력 시 비정상적인 요청을 방지하는지 검증하기 위함.
          */
         @Test
-        public void shouldThrowException_whenChargePointIsNegative() {
+        public void shouldThrowInvalidPointAmountException_whenChargePointIsNegative() {
             long userId = 1L;
             long negativeChargePoint = -1000L;
+
+            when(lockManager.getLockForUser(userId)).thenReturn(new ReentrantLock());
+            when(userPointTable.selectById(userId)).thenReturn(UserPoint.empty(userId));
 
             assertThatThrownBy(() -> pointService.charge(userId, negativeChargePoint))
                     .isInstanceOf(InvalidPointAmountException.class);
@@ -106,7 +115,7 @@ public class PointServiceUnitTest {
             long userId = 1L;
             long expectedPoint = 100000L;
 
-            UserPoint expectedUserPoint = new UserPoint(userId, expectedPoint, System.currentTimeMillis());
+            UserPoint expectedUserPoint = new UserPoint(userId, new Point(expectedPoint), System.currentTimeMillis());
 
             when(userPointTable.selectById(userId)).thenReturn(expectedUserPoint);
 
@@ -114,7 +123,7 @@ public class PointServiceUnitTest {
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(userId);
-            assertThat(result.point()).isEqualTo(expectedPoint);
+            assertThat(result.point().amount()).isEqualTo(expectedPoint);
         }
 
         /**
@@ -132,7 +141,7 @@ public class PointServiceUnitTest {
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(userId);
-            assertThat(result.point()).isEqualTo(0L);
+            assertThat(result.point().amount()).isEqualTo(0L);
         }
     }
 
@@ -149,17 +158,18 @@ public class PointServiceUnitTest {
             long existingPoint = 100000L;
             long expectedPoint = existingPoint - usePoint;
 
-            UserPoint existingUserPoint = new UserPoint(userId, existingPoint, System.currentTimeMillis());
-            UserPoint expectedUserPoint = new UserPoint(userId, expectedPoint, System.currentTimeMillis());
+            UserPoint existingUserPoint = new UserPoint(userId, new Point(existingPoint), System.currentTimeMillis());
+            UserPoint expectedUserPoint = new UserPoint(userId, new Point(expectedPoint), System.currentTimeMillis());
 
+            when(lockManager.getLockForUser(userId)).thenReturn(new ReentrantLock());
             when(userPointTable.selectById(userId)).thenReturn(existingUserPoint);
-            when(userPointTable.insertOrUpdate(userId, expectedPoint)).thenReturn(expectedUserPoint);
+            when(userPointTable.insertOrUpdate(userId, new Point(expectedPoint))).thenReturn(expectedUserPoint);
 
             UserPoint result = pointService.use(userId, usePoint);
 
             assertThat(result).isNotNull();
             assertThat(result.id()).isEqualTo(userId);
-            assertThat(result.point()).isEqualTo(expectedPoint);
+            assertThat(result.point().amount()).isEqualTo(expectedPoint);
 
             verify(pointHistoryTable, times(1))
                     .insert(eq(userId), eq(usePoint), eq(TransactionType.USE), anyLong());
@@ -169,13 +179,14 @@ public class PointServiceUnitTest {
          * 사용자가 보유 포인트보다 많은 양을 사용할 경우 비정상적인 요청을 방지하는지 검증하기 위함.
          */
         @Test
-        public void shouldThrowException_whenUserPointIsInsufficient() {
+        public void shouldThrowInsufficientPointException_whenUserPointIsInsufficient() {
             long userId = 1L;
             long usePoint = 10000L;
             long existingPoint = 1000L;
 
-            UserPoint existingUserPoint = new UserPoint(userId, existingPoint, System.currentTimeMillis());
+            UserPoint existingUserPoint = new UserPoint(userId, new Point(existingPoint), System.currentTimeMillis());
 
+            when(lockManager.getLockForUser(userId)).thenReturn(new ReentrantLock());
             when(userPointTable.selectById(userId)).thenReturn(existingUserPoint);
 
             assertThatThrownBy(() -> pointService.use(userId, usePoint))
@@ -186,9 +197,12 @@ public class PointServiceUnitTest {
          * 음수 사용 포인트 입력 시 비정상적인 요청을 방지하는지 검증하기 위함.
          */
         @Test
-        public void shouldThrowException_whenUsePointIsNegative() {
+        public void shouldThrowInvalidPointAmountException_whenUsePointIsNegative() {
             long userId = 1L;
             long negativeUsePoint = -1000L;
+
+            when(lockManager.getLockForUser(userId)).thenReturn(new ReentrantLock());
+            when(userPointTable.selectById(userId)).thenReturn(UserPoint.empty(userId));
 
             assertThatThrownBy(() -> pointService.use(userId, negativeUsePoint))
                     .isInstanceOf(InvalidPointAmountException.class);

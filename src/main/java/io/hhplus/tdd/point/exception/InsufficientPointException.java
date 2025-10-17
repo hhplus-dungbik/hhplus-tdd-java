@@ -1,8 +1,7 @@
 package io.hhplus.tdd.point.exception;
 
 public class InsufficientPointException extends RuntimeException {
-
     public InsufficientPointException() {
-        super("포인트가 부족합니다.");
+        super("포인트 잔액이 부족합니다.");
     }
 }
